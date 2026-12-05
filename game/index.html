@@ -3,94 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Starwane — a survey of the Selene Drift</title>
-<link rel="stylesheet" href="./style/game.css">
+<title>Void Runner</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05050a; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
 </head>
 <body>
-<canvas id="space" aria-label="Starwane: fly the survey ship Lark through the Selene Drift, scoop fuel from planets, scan derelicts and anomalies, raise five relays and jump home before the star Aster dies"></canvas>
-
-<div id="hud" hidden>
-  <section class="panel" id="ship-panel" aria-label="Ship status">
-    <div class="row bar-row">
-      <span class="bar-label">FUEL</span>
-      <div class="bar"><div class="bar-fill fuel" id="fuel-fill"></div></div>
-      <span class="bar-num" id="fuel-num">90</span>
-    </div>
-    <div class="row bar-row">
-      <span class="bar-label">HULL</span>
-      <div class="bar"><div class="bar-fill hull" id="hull-fill"></div></div>
-      <span class="bar-num" id="hull-num">100</span>
-    </div>
-    <div class="row stat-row">
-      <span class="stat"><span class="stat-label">DATA</span><span class="stat-value" id="data-num">0</span></span>
-      <span class="stat"><span class="stat-label">RELAYS</span><span class="pips" id="relay-pips"></span></span>
-      <span class="stat"><span class="stat-label">DAY</span><span class="stat-value" id="day-num">1/12</span></span>
-    </div>
-    <div class="row stat-row">
-      <span class="stat star-stat"><span class="stat-label">ASTER</span><span class="stat-value" id="star-num">100%</span></span>
-      <span class="stat"><span class="stat-label">SITES</span><span class="stat-value" id="sites-num">0</span></span>
-    </div>
-  </section>
-
-  <section class="panel" id="nav-panel" aria-label="Navigation">
-    <div class="row"><span class="stat-label" id="waypoint-label">NO WAYPOINT</span></div>
-    <div class="row dim-row"><span class="hint" id="waypoint-hint">M — system map, click to set a course</span></div>
-  </section>
-
-  <section class="panel" id="log-panel" aria-label="Survey log">
-    <div class="row log-head"><span class="stat-label">SURVEY LOG</span></div>
-    <ul id="log-list"></ul>
-  </section>
-
-  <div id="prompt" role="status"></div>
-  <div id="storm-banner" role="alert" hidden></div>
-  <div id="map-hint" hidden>CLICK — set waypoint · M — close map</div>
-  <p id="status" aria-live="polite"></p>
-</div>
-
-<div id="title-screen">
-  <div class="title-box">
-    <h1 class="game-name">STARWANE</h1>
-    <p class="tagline">a survey of the Selene Drift, in the last light of Aster</p>
-    <div class="brief">
-      <p class="brief-head">MISSION BRIEF — SURVEY SHIP <em>LARK</em></p>
-      <p>Aster is collapsing. Its flares will sweep the system clean before the week is out,
-      and the deep relays are dark. Your contract is simple: raise all <b>five relays</b>,
-      then ride the jump gate they open at the star. Anything you scan on the way is yours to keep.</p>
-    </div>
-    <div class="controls">
-      <div class="ctl"><span class="key">W / ↑</span><span>main thrust — burns fuel</span></div>
-      <div class="ctl"><span class="key">S / ↓</span><span>retro brake — burns fuel</span></div>
-      <div class="ctl"><span class="key">A · D</span><span>turn</span></div>
-      <div class="ctl"><span class="key">SPACE / E</span><span>scan site · raise relay (hold)</span></div>
-      <div class="ctl"><span class="key">M</span><span>system map · click to set a waypoint</span></div>
-      <div class="ctl"><span class="key">P</span><span>pause</span></div>
-    </div>
-    <p class="field-note">Fuel is the whole game: coasting is free, thrust is not. Skim a planet's
-    pale band to scoop fuel back — it costs hull. Stormfronts sweep out of Aster; shelter behind
-    a planet or burn. Run dry, crack the hull, or let Aster go dark, and the Lark is lost with you.</p>
-    <p class="launch" id="launch-hint">PRESS <span class="key">ENTER</span> TO LAUNCH</p>
-  </div>
-</div>
-
-<div id="end-screen" hidden>
-  <div class="title-box">
-    <h1 class="game-name" id="end-title">THE LARK IS HOME</h1>
-    <p class="tagline" id="end-sub"></p>
-    <div class="tally" id="end-tally"></div>
-    <p class="launch">PRESS <span class="key">R</span> TO FLY AGAIN</p>
-  </div>
-</div>
-
-<script>
-// Boot guard: if a module fails to load or throws, name it on the page instead of a black canvas.
-window.addEventListener('error', (e) => {
-  const el = document.createElement('pre');
-  el.id = 'boot-error';
-  el.textContent = 'BOOT ERROR: ' + (e.message ?? 'unknown') + (e.filename ? ' @ ' + e.filename + ':' + (e.lineno ?? '?') : '');
-  document.body.appendChild(el);
-});
-</script>
+<canvas id="game" aria-label="Void Runner: explore a star system, scan planets, manage fuel, and complete your mission"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -1,97 +1,118 @@
-// Every tunable of Starwane in one place: world scale, ship handling, fuel and hull
-// economy, scan timings, storm and day cycles, and the palette the renderers share.
+// Game configuration constants
+export const CONFIG = {
+  // Canvas
+  CANVAS_WIDTH: 1280,
+  CANVAS_HEIGHT: 720,
 
-export const WORLD = {
-  systemRadius: 9200,        // how far the outermost bodies sit from the star
-  starAt: { x: 0, y: 0 },
-  starRadius: 340,
-  starRadiusEnd: 150,        // the star shrinks to this as Aster dims
-  gravityStrength: 2.6e6,    // star pull: strength / dist^2 (clamped)
-  planetGravityScale: 0.18,  // planets pull at a fraction of their "mass" share
-  gravityMinDist: 260,       // clamp distance so wells never explode
-  speedSoftCap: 760,         // drag above this speed bleeds velocity, not fuel
-  speedDrag: 0.55,
-};
+  // Game states
+  STATE: {
+    TITLE: 'title',
+    PLAYING: 'playing',
+    SCANNING: 'scanning',
+    DISCOVERY: 'discovery',
+    VICTORY: 'victory',
+    DEFEAT: 'defeat',
+    PAUSED: 'paused'
+  },
 
-export const SHIP = {
-  radius: 15,
-  turnRate: 3.6,             // rad/s
-  thrust: 250,               // u/s^2
-  brake: 170,
-  maxFuel: 100,
-  maxHull: 100,
-  burnMain: 4.0,             // fuel/s at full thrust
-  burnBrake: 2.6,
-  startFuel: 90,
-  startHull: 100,
-};
+  // Ship
+  SHIP: {
+    MAX_FUEL: 1000,
+    MAX_HULL: 100,
+    BASE_SPEED: 180, // pixels per second
+    BOOST_MULTIPLIER: 2.5,
+    BOOST_FUEL_COST: 8, // per second
+    IDLE_FUEL_COST: 0.5, // per second
+    TURN_SPEED: 3.5, // radians per second
+    SCAN_RANGE: 200,
+    SCAN_FUEL_COST: 15,
+    SCAN_TIME: 2.0 // seconds
+  },
 
-export const SCOOP = {
-  bandIn: 1.0,               // scoop band measured in planet atmo radii multiples
-  bandOut: 1.45,
-  rateRocky: 4.5,            // fuel/s while inside the band
-  rateGiant: 11,
-  hullCost: 1.1,             // hull/s of skimming (drag heating)
-  shelterMult: 2.6,          // within atmo * this of a planet, storms cannot touch you
-};
+  // Star system
+  SYSTEM: {
+    STAR_RADIUS: 80,
+    MIN_PLANETS: 5,
+    MAX_PLANETS: 8,
+    MIN_ORBIT_RADIUS: 180,
+    MAX_ORBIT_RADIUS: 500,
+    PLANET_MIN_RADIUS: 18,
+    PLANET_MAX_RADIUS: 45,
+    MIN_PLANET_SPACING: 80
+  },
 
-export const SCAN = {
-  range: 300,
-  siteSeconds: 1.7,          // scan hold for derelict / anomaly / cache
-  relaySeconds: 2.6,         // activation hold for a relay
-  relayFuel: 8,              // fuel spent to raise a relay
-  cancelDist: 380,
-};
+  // Planet types
+  PLANET_TYPES: [
+    { name: 'Barren', color: '#8b7d6b', atmosphere: '#5a5248', resources: 'low', hazard: 0.1, weight: 30 },
+    { name: 'Rocky', color: '#a09487', atmosphere: '#7a6f65', resources: 'medium', hazard: 0.2, weight: 25 },
+    { name: 'Ice', color: '#c8d8e8', atmosphere: '#a8c8e0', resources: 'medium', hazard: 0.15, weight: 15 },
+    { name: 'Volcanic', color: '#c85830', atmosphere: '#a03818', resources: 'high', hazard: 0.4, weight: 10 },
+    { name: 'Ocean', color: '#3078c8', atmosphere: '#2058a0', resources: 'high', hazard: 0.25, weight: 10 },
+    { name: 'Toxic', color: '#78a830', atmosphere: '#588020', resources: 'high', hazard: 0.5, weight: 8 },
+    { name: 'Crystal', color: '#c890e0', atmosphere: '#a068b8', resources: 'very high', hazard: 0.3, weight: 5 },
+    { name: 'Ancient', color: '#e0c870', atmosphere: '#c0a050', resources: 'maximum', hazard: 0.35, weight: 2 }
+  ],
 
-export const SITES = {
-  derelicts: 6,
-  anomalies: 5,
-  caches: 5,
-  relays: 5,
-  gateRadius: 260,           // fly this close to the star with all relays up to win
-};
+  // Discovery types
+  DISCOVERIES: [
+    { id: 'mineral_deposit', name: 'Mineral Deposit', desc: 'Rich mineral concentrations detected. Valuable resources for refining.', value: 50, type: 'resource' },
+    { id: 'alien_ruins', name: 'Alien Ruins', desc: 'Ancient structures of unknown origin. Xenoarchaeological treasure.', value: 100, type: 'artifact' },
+    { id: 'energy_source', name: 'Energy Anomaly', desc: 'Unusual energy readings. Could be harnessed for fuel.', value: 75, type: 'energy' },
+    { id: 'life_signs', name: 'Biological Signatures', desc: 'Atmospheric analysis suggests microbial life. First contact potential.', value: 150, type: 'science' },
+    { id: 'ship_wreckage', name: 'Derelict Vessel', desc: 'A lost ship from a previous expedition. Salvageable technology.', value: 80, type: 'salvage' },
+    { id: 'gravity_well', name: 'Gravity Anomaly', desc: 'Localized spacetime distortion. Navigation hazard, scientific opportunity.', value: 60, type: 'hazard' },
+    { id: 'rare_elements', name: 'Rare Earth Cache', desc: 'Concentrations of elements vital for advanced electronics.', value: 120, type: 'resource' },
+    { id: 'precursor_tech', name: 'Precursor Technology', desc: 'Advanced machinery far beyond current understanding.', value: 200, type: 'artifact' }
+  ],
 
-export const STORM = {
-  firstAtSec: 70,
-  minGapSec: 62,
-  maxGapSec: 96,
-  warnSec: 13,               // telegraph before the front leaves the star
-  frontSeconds: 24,          // front travels from star to system edge in this time
-  damage: 7,                 // hull/s while exposed
-  push: 150,                 // u/s^2 outward shove while exposed
-};
+  // Mission
+  MISSION: {
+    SURVEY_TARGET: 0.85, // Percentage of planets to scan for victory
+    BASE_FUEL_REWARD: 200,
+    BASE_HULL_REPAIR: 30,
+    TIME_LIMIT: 1800 // seconds (30 minutes)
+  },
 
-export const DAYS = {
-  lengthSec: 80,
-  count: 12,                 // Aster dies after this many days
-};
+  // Visual
+  VISUAL: {
+    STAR_COLOR: '#fff8e8',
+    STAR_GLOW: '#ffd860',
+    BG_STARS: 300,
+    NEBULA_LAYERS: 3,
+    PARTICLE_MAX: 200,
+    SCAN_PULSE_SPEED: 3,
+    SCAN_RING_MAX: 3
+  },
 
-export const REWARDS = {
-  fuelCell: 24,
-  hullPatch: 28,
-  navChartSites: 3,          // a nav chart reveals this many nearby unknown sites
-  dataDerelict: 45,
-  dataAnomaly: 60,
-  dataCache: 25,
-};
+  // Colors
+  COLORS: {
+    UI_BG: 'rgba(5, 5, 15, 0.85)',
+    UI_BORDER: '#3a3a5a',
+    UI_TEXT: '#e8e8f0',
+    UI_ACCENT: '#60c8ff',
+    UI_WARNING: '#ff8040',
+    UI_DANGER: '#ff4040',
+    UI_SUCCESS: '#40ff80',
+    FUEL_HIGH: '#40ff80',
+    FUEL_MID: '#ffd840',
+    FUEL_LOW: '#ff8040',
+    FUEL_CRITICAL: '#ff4040',
+    HULL_HIGH: '#40ff80',
+    HULL_MID: '#ffd840',
+    HULL_LOW: '#ff8040',
+    HULL_CRITICAL: '#ff4040'
+  },
 
-// The palette: deep space blues with a warm dying star, one accent per site family.
-export const PALETTE = {
-  space: '#050810',
-  nebula1: '#1b1035',
-  nebula2: '#071a2e',
-  starCore: '#ffd9a0',
-  starMid: '#ff9d4d',
-  starEdge: '#b03a1e',
-  hull: '#cfd6e4',
-  hullDark: '#5c6579',
-  accent: '#6ee7ff',
-  fuel: '#7dffb0',
-  danger: '#ff5d5d',
-  gold: '#ffd166',
-  relay: '#c084fc',
-  text: '#dfe8f4',
-  dim: '#8a94a8',
-  panel: 'rgba(8, 12, 22, 0.82)',
-  panelEdge: 'rgba(110, 231, 255, 0.35)',
+  // Input
+  KEYS: {
+    UP: ['ArrowUp', 'KeyW'],
+    DOWN: ['ArrowDown', 'KeyS'],
+    LEFT: ['ArrowLeft', 'KeyA'],
+    RIGHT: ['ArrowRight', 'KeyD'],
+    BOOST: ['ShiftLeft', 'ShiftRight'],
+    SCAN: ['Space'],
+    PAUSE: ['Escape', 'KeyP'],
+    CONFIRM: ['Enter', 'KeyE'],
+    BACK: ['Backspace', 'KeyQ']
+  }
 };
