@@ -82,6 +82,15 @@
   </div>
 </div>
 
+<script>
+// Boot guard: if a module fails to load or throws, name it on the page instead of a black canvas.
+window.addEventListener('error', (e) => {
+  const el = document.createElement('pre');
+  el.id = 'boot-error';
+  el.textContent = 'BOOT ERROR: ' + (e.message ?? 'unknown') + (e.filename ? ' @ ' + e.filename + ':' + (e.lineno ?? '?') : '');
+  document.body.appendChild(el);
+});
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
