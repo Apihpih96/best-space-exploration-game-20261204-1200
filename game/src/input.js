@@ -1,150 +1,148 @@
-// Input handling for keyboard and mouse
-import { CONFIG } from './config.js';
+// Voidfarer - Input Handling
+// Keyboard and mouse state management
 
 export class InputManager {
-  constructor() {
+  constructor(canvas) {
+    this.canvas = canvas;
     this.keys = new Set();
     this.keysPressed = new Set();
     this.keysReleased = new Set();
     this.mouse = { x: 0, y: 0, down: false, clicked: false };
     this.touch = { x: 0, y: 0, active: false };
 
-    this.bindEvents();
+    this._bindEvents();
   }
 
-  bindEvents() {
-    window.addEventListener('keydown', (e) => this.onKeyDown(e));
-    window.addEventListener('keyup', (e) => this.onKeyUp(e));
-    window.addEventListener('mousemove', (e) => this.onMouseMove(e));
-    window.addEventListener('mousedown', (e) => this.onMouseDown(e));
-    window.addEventListener('mouseup', (e) => this.onMouseUp(e));
-    window.addEventListener('touchstart', (e) => this.onTouchStart(e), { passive: false });
-    window.addEventListener('touchmove', (e) => this.onTouchMove(e), { passive: false });
-    window.addEventListener('touchend', (e) => this.onTouchEnd(e));
-    window.addEventListener('blur', () => this.clear());
+  _bindEvents() {
+    // Keyboard
+    window.addEventListener('keydown', (e) => this._onKeyDown(e));
+    window.addEventListener('keyup', (e) => this._onKeyUp(e));
+
+    // Mouse
+    this.canvas.addEventListener('mousemove', (e) => this._onMouseMove(e));
+    this.canvas.addEventListener('mousedown', (e) => this._onMouseDown(e));
+    this.canvas.addEventListener('mouseup', (e) => this._onMouseUp(e));
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Touch (for completeness, though game is keyboard/mouse)
+    this.canvas.addEventListener('touchstart', (e) => this._onTouchStart(e), { passive: false });
+    this.canvas.addEventListener('touchmove', (e) => this._onTouchMove(e), { passive: false });
+    this.canvas.addEventListener('touchend', (e) => this._onTouchEnd(e));
+
+    // Prevent default game keys from scrolling
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+        e.preventDefault();
+      }
+    }, { passive: false });
   }
 
-  onKeyDown(e) {
-    const code = e.code;
-    if (!this.keys.has(code)) {
-      this.keysPressed.add(code);
+  _onKeyDown(e) {
+    if (!this.keys.has(e.code)) {
+      this.keysPressed.add(e.code);
     }
-    this.keys.add(code);
-    // Prevent default for game keys
-    if (this.isGameKey(code)) {
-      e.preventDefault();
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+    this.keysReleased.add(e.code);
+  }
+
+  _onMouseMove(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouse.x = e.clientX - rect.left;
+    this.mouse.y = e.clientY - rect.top;
+  }
+
+  _onMouseDown(e) {
+    if (e.button === 0) {
+      this.mouse.down = true;
+      this.mouse.clicked = true;
     }
   }
 
-  onKeyUp(e) {
-    const code = e.code;
-    this.keys.delete(code);
-    this.keysReleased.add(code);
+  _onMouseUp(e) {
+    if (e.button === 0) {
+      this.mouse.down = false;
+    }
   }
 
-  onMouseMove(e) {
-    this.mouse.x = e.clientX;
-    this.mouse.y = e.clientY;
-  }
-
-  onMouseDown(e) {
-    this.mouse.down = true;
-    this.mouse.clicked = true;
-  }
-
-  onMouseUp(e) {
-    this.mouse.down = false;
-  }
-
-  onTouchStart(e) {
+  _onTouchStart(e) {
+    e.preventDefault();
     if (e.touches.length > 0) {
+      const rect = this.canvas.getBoundingClientRect();
+      this.touch.x = e.touches[0].clientX - rect.left;
+      this.touch.y = e.touches[0].clientY - rect.top;
       this.touch.active = true;
-      this.touch.x = e.touches[0].clientX;
-      this.touch.y = e.touches[0].clientY;
-      e.preventDefault();
     }
   }
 
-  onTouchMove(e) {
+  _onTouchMove(e) {
+    e.preventDefault();
     if (e.touches.length > 0) {
-      this.touch.x = e.touches[0].clientX;
-      this.touch.y = e.touches[0].clientY;
-      e.preventDefault();
+      const rect = this.canvas.getBoundingClientRect();
+      this.touch.x = e.touches[0].clientX - rect.left;
+      this.touch.y = e.touches[0].clientY - rect.top;
     }
   }
 
-  onTouchEnd(e) {
+  _onTouchEnd(e) {
+    e.preventDefault();
     this.touch.active = false;
   }
 
-  isGameKey(code) {
-    for (const keyList of Object.values(CONFIG.KEYS)) {
-      if (keyList.includes(code)) return true;
-    }
-    return false;
-  }
-
-  // Check if a key is currently held
-  isDown(keyCode) {
-    return this.keys.has(keyCode);
-  }
-
-  // Check if a key was just pressed this frame
-  wasPressed(keyCode) {
-    return this.keysPressed.has(keyCode);
-  }
-
-  // Check if a key was just released this frame
-  wasReleased(keyCode) {
-    return this.keysReleased.has(keyCode);
-  }
-
-  // Check if any key in a key group is down
-  isGroupDown(groupName) {
-    const group = CONFIG.KEYS[groupName];
-    if (!group) return false;
-    return group.some(k => this.keys.has(k));
-  }
-
-  // Check if any key in a key group was just pressed
-  wasGroupPressed(groupName) {
-    const group = CONFIG.KEYS[groupName];
-    if (!group) return false;
-    return group.some(k => this.keysPressed.has(k));
-  }
-
-  // Get mouse position relative to canvas
-  getMousePos(canvas) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: this.mouse.x - rect.left,
-      y: this.mouse.y - rect.top
-    };
-  }
-
-  // Get touch position relative to canvas
-  getTouchPos(canvas) {
-    if (!this.touch.active) return null;
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: this.touch.x - rect.left,
-      y: this.touch.y - rect.top
-    };
-  }
-
-  // Clear frame-specific state
-  clear() {
+  // Call once per frame to clear transient states
+  update() {
     this.keysPressed.clear();
     this.keysReleased.clear();
     this.mouse.clicked = false;
   }
 
-  // Clear all state
-  reset() {
-    this.keys.clear();
-    this.keysPressed.clear();
-    this.keysReleased.clear();
-    this.mouse = { x: 0, y: 0, down: false, clicked: false };
-    this.touch = { x: 0, y: 0, active: false };
+  // Key queries
+  isDown(code) { return this.keys.has(code); }
+  wasPressed(code) { return this.keysPressed.has(code); }
+  wasReleased(code) { return this.keysReleased.has(code); }
+
+  // Movement helpers
+  getThrust() {
+    return this.isDown('ArrowUp') || this.isDown('KeyW') || this.isDown('Keyw');
+  }
+
+  getReverse() {
+    return this.isDown('ArrowDown') || this.isDown('KeyS') || this.isDown('Keys');
+  }
+
+  getTurnLeft() {
+    return this.isDown('ArrowLeft') || this.isDown('KeyA') || this.isDown('Keya');
+  }
+
+  getTurnRight() {
+    return this.isDown('ArrowRight') || this.isDown('KeyD') || this.isDown('Keyd');
+  }
+
+  getScan() {
+    return this.wasPressed('Space') || this.wasPressed('KeyE') || this.wasPressed('Keye');
+  }
+
+  getPause() {
+    return this.wasPressed('Escape') || this.wasPressed('KeyP') || this.wasPressed('Keyp');
+  }
+
+  getConfirm() {
+    return this.wasPressed('Enter') || this.wasPressed('Space') || this.mouse.clicked;
+  }
+
+  // Mouse queries
+  getMousePos() {
+    return { x: this.mouse.x, y: this.mouse.y };
+  }
+
+  isMouseDown() {
+    return this.mouse.down;
+  }
+
+  wasMouseClicked() {
+    return this.mouse.clicked;
   }
 }

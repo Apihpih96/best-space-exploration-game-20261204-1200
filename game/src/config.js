@@ -1,118 +1,105 @@
-// Game configuration constants
-export const CONFIG = {
-  // Canvas
-  CANVAS_WIDTH: 1280,
-  CANVAS_HEIGHT: 720,
+// Voidfarer - Game Configuration
+// All tunable constants in one place
 
-  // Game states
-  STATE: {
-    TITLE: 'title',
-    PLAYING: 'playing',
-    SCANNING: 'scanning',
-    DISCOVERY: 'discovery',
-    VICTORY: 'victory',
-    DEFEAT: 'defeat',
-    PAUSED: 'paused'
-  },
+export const CONFIG = {
+  // Canvas & rendering
+  STAR_COUNT: 350,
+  NEBULA_LAYERS: 3,
+  PARTICLE_COUNT: 80,
 
   // Ship
   SHIP: {
+    MAX_SPEED: 320,
+    ACCELERATION: 480,
+    TURN_RATE: 3.5,
+    DRAG: 0.985,
     MAX_FUEL: 1000,
-    MAX_HULL: 100,
-    BASE_SPEED: 180, // pixels per second
-    BOOST_MULTIPLIER: 2.5,
-    BOOST_FUEL_COST: 8, // per second
-    IDLE_FUEL_COST: 0.5, // per second
-    TURN_SPEED: 3.5, // radians per second
-    SCAN_RANGE: 200,
-    SCAN_FUEL_COST: 15,
-    SCAN_TIME: 2.0 // seconds
+    FUEL_CONSUMPTION_IDLE: 0.15,
+    FUEL_CONSUMPTION_THRUST: 1.8,
+    FUEL_CONSUMPTION_SCAN: 8,
+    HULL_MAX: 100,
+    SCAN_RANGE: 280,
+    SCAN_COOLDOWN: 1.5,
   },
 
-  // Star system
+  // System generation
   SYSTEM: {
-    STAR_RADIUS: 80,
-    MIN_PLANETS: 5,
-    MAX_PLANETS: 8,
-    MIN_ORBIT_RADIUS: 180,
-    MAX_ORBIT_RADIUS: 500,
-    PLANET_MIN_RADIUS: 18,
-    PLANET_MAX_RADIUS: 45,
-    MIN_PLANET_SPACING: 80
+    MIN_PLANETS: 6,
+    MAX_PLANETS: 9,
+    MIN_DISTANCE: 400,
+    MAX_DISTANCE: 1800,
+    SUN_RADIUS: 120,
+    SUN_GLOW_RADIUS: 220,
   },
 
   // Planet types
   PLANET_TYPES: [
-    { name: 'Barren', color: '#8b7d6b', atmosphere: '#5a5248', resources: 'low', hazard: 0.1, weight: 30 },
-    { name: 'Rocky', color: '#a09487', atmosphere: '#7a6f65', resources: 'medium', hazard: 0.2, weight: 25 },
-    { name: 'Ice', color: '#c8d8e8', atmosphere: '#a8c8e0', resources: 'medium', hazard: 0.15, weight: 15 },
-    { name: 'Volcanic', color: '#c85830', atmosphere: '#a03818', resources: 'high', hazard: 0.4, weight: 10 },
-    { name: 'Ocean', color: '#3078c8', atmosphere: '#2058a0', resources: 'high', hazard: 0.25, weight: 10 },
-    { name: 'Toxic', color: '#78a830', atmosphere: '#588020', resources: 'high', hazard: 0.5, weight: 8 },
-    { name: 'Crystal', color: '#c890e0', atmosphere: '#a068b8', resources: 'very high', hazard: 0.3, weight: 5 },
-    { name: 'Ancient', color: '#e0c870', atmosphere: '#c0a050', resources: 'maximum', hazard: 0.35, weight: 2 }
+    { name: 'Terran', color: '#4a7c59', glow: '#2ecc71', radius: [45, 65], resources: ['water', 'life_signs', 'minerals'], weight: 0.15 },
+    { name: 'Desert', color: '#c49a6c', glow: '#f39c12', radius: [38, 58], resources: ['minerals', 'artifacts'], weight: 0.2 },
+    { name: 'Ice', color: '#7fb3d3', glow: '#3498db', radius: [35, 55], resources: ['water', 'volatiles'], weight: 0.18 },
+    { name: 'Volcanic', color: '#b84a3a', glow: '#e74c3c', radius: [40, 60], resources: ['minerals', 'energy'], weight: 0.12 },
+    { name: 'Gas Giant', color: '#c9b896', glow: '#f1c40f', radius: [70, 100], resources: ['volatiles', 'energy'], weight: 0.1 },
+    { name: 'Barren', color: '#7a7a7a', glow: '#95a5a6', radius: [30, 50], resources: ['minerals'], weight: 0.25 },
   ],
 
-  // Discovery types
-  DISCOVERIES: [
-    { id: 'mineral_deposit', name: 'Mineral Deposit', desc: 'Rich mineral concentrations detected. Valuable resources for refining.', value: 50, type: 'resource' },
-    { id: 'alien_ruins', name: 'Alien Ruins', desc: 'Ancient structures of unknown origin. Xenoarchaeological treasure.', value: 100, type: 'artifact' },
-    { id: 'energy_source', name: 'Energy Anomaly', desc: 'Unusual energy readings. Could be harnessed for fuel.', value: 75, type: 'energy' },
-    { id: 'life_signs', name: 'Biological Signatures', desc: 'Atmospheric analysis suggests microbial life. First contact potential.', value: 150, type: 'science' },
-    { id: 'ship_wreckage', name: 'Derelict Vessel', desc: 'A lost ship from a previous expedition. Salvageable technology.', value: 80, type: 'salvage' },
-    { id: 'gravity_well', name: 'Gravity Anomaly', desc: 'Localized spacetime distortion. Navigation hazard, scientific opportunity.', value: 60, type: 'hazard' },
-    { id: 'rare_elements', name: 'Rare Earth Cache', desc: 'Concentrations of elements vital for advanced electronics.', value: 120, type: 'resource' },
-    { id: 'precursor_tech', name: 'Precursor Technology', desc: 'Advanced machinery far beyond current understanding.', value: 200, type: 'artifact' }
-  ],
-
-  // Mission
-  MISSION: {
-    SURVEY_TARGET: 0.85, // Percentage of planets to scan for victory
-    BASE_FUEL_REWARD: 200,
-    BASE_HULL_REPAIR: 30,
-    TIME_LIMIT: 1800 // seconds (30 minutes)
+  // Resources
+  RESOURCES: {
+    water: { name: 'Water Ice', color: '#3498db', value: 50, desc: 'Vital for life support and fuel synthesis' },
+    minerals: { name: 'Minerals', color: '#e67e22', value: 40, desc: 'Raw materials for repairs and construction' },
+    volatiles: { name: 'Volatiles', color: '#f39c12', value: 60, desc: 'Cryogenic compounds for fuel production' },
+    energy: { name: 'Energy Signatures', color: '#f1c40f', value: 80, desc: 'Geothermal or magnetic anomalies' },
+    life_signs: { name: 'Biosignatures', color: '#2ecc71', value: 120, desc: 'Possible indicators of extraterrestrial life' },
+    artifacts: { name: 'Xenoartifacts', color: '#9b59b6', value: 200, desc: 'Remnants of a vanished civilization' },
   },
 
-  // Visual
-  VISUAL: {
-    STAR_COLOR: '#fff8e8',
-    STAR_GLOW: '#ffd860',
-    BG_STARS: 300,
-    NEBULA_LAYERS: 3,
-    PARTICLE_MAX: 200,
-    SCAN_PULSE_SPEED: 3,
-    SCAN_RING_MAX: 3
+  // Discovery thresholds
+  DISCOVERY: {
+    BASIC_SCAN: 0.35,
+    DETAILED_SCAN: 0.65,
+    FULL_SURVEY: 0.95,
+  },
+
+  // Win conditions
+  WIN: {
+    MIN_PLANETS_SURVEYED: 5,
+    MIN_TOTAL_VALUE: 400,
+    REQUIRED_DISCOVERIES: ['life_signs', 'artifacts'],
+  },
+
+  // UI
+  UI: {
+    LOG_MAX_LINES: 12,
+    MESSAGE_DURATION: 4000,
+    PANEL_ALPHA: 0.88,
   },
 
   // Colors
   COLORS: {
-    UI_BG: 'rgba(5, 5, 15, 0.85)',
-    UI_BORDER: '#3a3a5a',
-    UI_TEXT: '#e8e8f0',
-    UI_ACCENT: '#60c8ff',
-    UI_WARNING: '#ff8040',
-    UI_DANGER: '#ff4040',
-    UI_SUCCESS: '#40ff80',
-    FUEL_HIGH: '#40ff80',
-    FUEL_MID: '#ffd840',
-    FUEL_LOW: '#ff8040',
-    FUEL_CRITICAL: '#ff4040',
-    HULL_HIGH: '#40ff80',
-    HULL_MID: '#ffd840',
-    HULL_LOW: '#ff8040',
-    HULL_CRITICAL: '#ff4040'
+    BG: '#050508',
+    UI_BG: 'rgba(10, 14, 26, 0.92)',
+    UI_BORDER: '#2a3548',
+    UI_TEXT: '#c8d0e0',
+    UI_TEXT_DIM: '#6b7a94',
+    UI_ACCENT: '#4a90d9',
+    UI_WARN: '#f39c12',
+    UI_DANGER: '#e74c3c',
+    UI_GOOD: '#2ecc71',
+    SHIP_THRUST: '#4ecdc4',
+    SHIP_BODY: '#e8eef4',
+    SCAN_RING: 'rgba(74, 144, 217, 0.35)',
+    SCAN_PULSE: 'rgba(74, 144, 217, 0.6)',
   },
 
-  // Input
-  KEYS: {
-    UP: ['ArrowUp', 'KeyW'],
-    DOWN: ['ArrowDown', 'KeyS'],
-    LEFT: ['ArrowLeft', 'KeyA'],
-    RIGHT: ['ArrowRight', 'KeyD'],
-    BOOST: ['ShiftLeft', 'ShiftRight'],
-    SCAN: ['Space'],
-    PAUSE: ['Escape', 'KeyP'],
-    CONFIRM: ['Enter', 'KeyE'],
-    BACK: ['Backspace', 'KeyQ']
-  }
+  // State keys
+  STATE: {
+    TITLE: 'title',
+    PLAYING: 'playing',
+    PAUSED: 'paused',
+    WON: 'won',
+    LOST: 'lost',
+  },
 };
+
+// Derived constants
+export const RESOURCE_KEYS = Object.keys(CONFIG.RESOURCES);
+export const PLANET_TYPE_NAMES = CONFIG.PLANET_TYPES.map(t => t.name);

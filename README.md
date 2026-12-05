@@ -1,56 +1,84 @@
-# Void Runner
+# Voidfarer: Star System Survey
 
-A complete, original space exploration game that plays offline in a desktop browser from its own static files. Explore the Prospera star system, scan planets for resources and discoveries, manage fuel and hull integrity, and complete your survey mission before time runs out.
+A complete, original space exploration game that runs offline in a desktop browser from static files. Navigate your survey ship through a procedurally generated star system, scan planets, manage fuel and hull integrity, discover resources and xenoartifacts, and complete your mission before running dry.
 
-## Gameplay
+## How to Play
 
-- **Explore**: Navigate your survey ship (RV-7 Void Runner) through a procedurally generated star system with 5-8 unique planets
-- **Scan**: Approach planets within sensor range and scan them to reveal their type, resources, hazards, and scientific discoveries
-- **Manage Resources**: Balance fuel consumption (thrust, boost, scanning) and hull integrity (stellar corona, toxic atmospheres)
-- **Return to Base**: Dock at the central station to refuel and repair — but don't stray too far!
-- **Win Condition**: Survey at least 85% of planets and return to base
-- **Lose Conditions**: Hull breach, fuel exhaustion, or mission timeout
+**Objective:** Survey at least 5 planets, accumulate 400+ resource value, and discover both Life Signs and Xenoartifacts to complete the mission.
 
-## Controls
+**Controls:**
+- `↑` / `W` — Thrust forward
+- `↓` / `S` — Reverse thrust
+- `←` / `A` — Turn left
+- `→` / `D` — Turn right
+- `SPACE` / `E` — Scan nearest planet (consumes fuel, has cooldown)
+- `F` / `Enter` — Dock with nearby planet (refuels & repairs)
+- `ESC` / `P` — Pause
 
-| Key | Action |
-|-----|--------|
-| `W` / `↑` | Thrust forward |
-| `S` / `↓` | Reverse thrust |
-| `A` / `←` | Turn left |
-| `D` / `→` | Turn right |
-| `Shift` | Boost (consumes extra fuel) |
-| `Space` | Scan nearest planet in range |
-| `P` / `Esc` | Pause |
-| `Enter` / `E` | Confirm / Continue |
+**Gameplay:**
+- **Fuel Management:** Thrusting consumes fuel. Idle consumption is minimal. Dock at planets to refuel.
+- **Scanning:** Approach a planet within range (shown on minimap), press Scan. Each scan reveals more resources.
+- **Discoveries:** Planets hold Water Ice, Minerals, Volatiles, Energy Signatures, Biosignatures, and Xenoartifacts.
+- **Hull Integrity:** Currently cosmetic — future expansion could add hazards.
+- **Minimap:** Bottom-right shows system layout. Green = surveyed, Blue = scanned, Gray = unknown. Cyan dot = your ship.
 
-## Screenshots
+**Win Condition:** Survey ≥5 planets, total value ≥400, find Life Signs AND Xenoartifacts.
 
-The game includes three key screenshots showing the complete experience:
+**Lose Condition:** Run out of fuel while stranded (not moving, not docked) or hull breach.
 
-1. **Title/Briefing Screen** — Mission objectives, controls, and lore
-2. **Mid-Exploration** — Ship in flight with planets, mini-map, HUD, and mission log
-3. **Discovery Moment** — Scan complete with planetary findings and science value
-
-## Building & Running
+## Build & Run
 
 ```bash
 # Serve locally (requires Node.js 22+)
 node serve.ts
-
 # Open http://localhost:8080 in Chrome
-
-# Build dossier for submission
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-## Technical Details
+## Generate Dossier (for submission)
 
-- **Zero dependencies** — Pure vanilla JavaScript (ES modules), HTML5 Canvas, CSS
-- **Self-contained** — All assets generated procedurally at runtime; no external images, fonts, or network requests
-- **Deterministic** — Seeded RNG ensures reproducible planet generation per session
-- **Offline-capable** — Runs from `file://` or any static HTTP server
-- **Dossier-ready** — `main.ts` produces the exact `dossier.json` format required by the make.fun competition
+```bash
+mkdir -p out
+MAKEFUN_OUTPUT_DIR=out node main.ts
+# Output written to out/game/, out/screenshots/, out/dossier.json
+```
+
+## Project Structure
+
+```
+├── game/                    # Playable game (static files)
+│   ├── index.html          # Entry point
+│   └── src/
+│       ├── main.js         # Game loop & initialization
+│       ├── config.js       # All tunable constants
+│       ├── random.js       # Seeded RNG (Mulberry32)
+│       ├── input.js        # Keyboard/mouse handling
+│       ├── starfield.js    # Parallax stars, nebulae, particles
+│       ├── planets.js      # Planet generation, scanning, resources
+│       ├── ship.js         # Ship physics, rendering, systems
+│       └── ui.js           # HUD, log, menus, overlays
+├── screenshots/            # 3-4 PNG/JPEG renders (cover first)
+├── vendor/
+│   └── makefun-game.ts     # Kit library (unchanged)
+├── main.ts                 # Entry program (copies game/ + screenshots/ → /output/dossier.json)
+├── serve.ts                # Local dev server
+├── LICENSE                 # MIT License
+└── .makefun/owner.json     # Wallet claim file
+```
+
+## Design Notes
+
+- **Original IP:** All names, art, and mechanics are original (Voidfarer, planetary classes, resource types).
+- **No Libraries:** Pure vanilla ES modules, Canvas 2D API — zero dependencies, zero build step.
+- **Deterministic Generation:** Seeded RNG ensures reproducible systems; new seed on each restart.
+- **Clean Architecture:** Each module has a single responsibility (config, RNG, input, starfield, planets, ship, UI, main).
+- **Dossier-Friendly:** Source files named for their purpose; declarations visible in judge outline.
+
+## Screenshots
+
+1. `01-title.png` — Title screen with mission briefing
+2. `02-gameplay.png` — Mid-exploration: ship navigating between planets, minimap visible
+3. `03-discovery.png` — Scan complete moment showing discovered resources
+4. `04-victory.png` — Mission complete screen with final stats
 
 ## License
 

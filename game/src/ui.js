@@ -1,724 +1,684 @@
-// UI rendering: HUD, menus, discovery log, status messages
+// Voidfarer - UI System
+// HUD, log, menus, and overlays
+
 import { CONFIG } from './config.js';
 
 export class UI {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.messages = [];
-    this.messageTimer = 0;
-    this.logEntries = [];
-    this.maxLogEntries = 50;
+    this.log = [];
+    this.maxLogLines = CONFIG.UI.LOG_MAX_LINES;
+    this.messages = []; // Transient messages
+    this.currentState = CONFIG.STATE.TITLE;
+    this.selectedMenuItem = 0;
+
+    // Planet info panel
+    this.hoveredPlanet = null;
+    this.selectedPlanet = null;
+    this.panelAlpha = 0;
+
+    // Scan result display
+    this.scanResults = [];
+    this.scanResultTimer = 0;
+
+    // Win/Lose
+    this.winData = null;
   }
 
-  addMessage(text, duration = 3, type = 'info') {
-    this.messages.push({ text, duration, type, timer: duration, alpha: 1 });
-    this.messageTimer = duration;
+  setState(state) {
+    this.currentState = state;
+    this.selectedMenuItem = 0;
   }
 
-  addLogEntry(text, type = 'info') {
-    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    this.logEntries.unshift({ text, type, timestamp });
-    if (this.logEntries.length > this.maxLogEntries) {
-      this.logEntries.pop();
+  getState() {
+    return this.currentState;
+  }
+
+  addLog(entry) {
+    const timestamp = this._formatTime(Date.now());
+    this.log.unshift({ text: entry, time: timestamp, age: 0 });
+    if (this.log.length > this.maxLogLines) this.log.pop();
+  }
+
+  addMessage(text, duration = CONFIG.UI.MESSAGE_DURATION, type = 'info') {
+    this.messages.push({ text, duration, age: 0, type, alpha: 1 });
+  }
+
+  _formatTime(ms) {
+    const date = new Date(ms);
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  update(dt, ship, planetSystem, input) {
+    // Update log ages
+    for (const entry of this.log) {
+      entry.age += dt;
     }
-  }
 
-  update(dt) {
-    // Update message timers
+    // Update messages
     for (let i = this.messages.length - 1; i >= 0; i--) {
-      const msg = this.messages[i];
-      msg.timer -= dt;
-      msg.alpha = Math.min(1, msg.timer * 2);
-      if (msg.timer <= 0) {
-        this.messages.splice(i, 1);
+      const m = this.messages[i];
+      m.age += dt;
+      m.alpha = 1 - Math.min(1, m.age / m.duration);
+      if (m.age >= m.duration) this.messages.splice(i, 1);
+    }
+
+    // Update panel alpha
+    const targetAlpha = (this.hoveredPlanet || this.selectedPlanet) ? 1 : 0;
+    this.panelAlpha += (targetAlpha - this.panelAlpha) * 0.15;
+
+    // Update scan results
+    if (this.scanResultTimer > 0) {
+      this.scanResultTimer -= dt;
+    }
+
+    // Handle menu input
+    if (this.currentState === CONFIG.STATE.TITLE) {
+      if (input.wasPressed('ArrowUp') || input.wasPressed('KeyW')) {
+        this.selectedMenuItem = (this.selectedMenuItem - 1 + 3) % 3;
+      }
+      if (input.wasPressed('ArrowDown') || input.wasPressed('KeyS')) {
+        this.selectedMenuItem = (this.selectedMenuItem + 1) % 3;
+      }
+      if (input.getConfirm()) {
+        if (this.selectedMenuItem === 0) return 'start';
+        if (this.selectedMenuItem === 1) return 'howto';
+        if (this.selectedMenuItem === 2) return 'credits';
       }
     }
+
+    if (this.currentState === CONFIG.STATE.PLAYING) {
+      // Check for planet hover/selection
+      this._updatePlanetInteraction(ship, planetSystem, input);
+    }
+
+    if ((this.currentState === CONFIG.STATE.WON || this.currentState === CONFIG.STATE.LOST) && input.getConfirm()) {
+      return 'restart';
+    }
+
+    return null;
   }
 
-  render(ship, planets, gameState, mission, cameraX, cameraY) {
-    const ctx = this.ctx;
+  _updatePlanetInteraction(ship, planetSystem, input) {
+    const mouse = input.getMousePos();
+    const worldX = mouse.x + ship.x - this.canvas.width / 2;
+    const worldY = mouse.y + ship.y - this.canvas.height / 2;
+
+    this.hoveredPlanet = planetSystem.getPlanetAt(worldX, worldY);
+
+    if (input.wasMouseClicked() && this.hoveredPlanet) {
+      this.selectedPlanet = this.hoveredPlanet;
+    } else if (input.wasMouseClicked() && !this.hoveredPlanet) {
+      this.selectedPlanet = null;
+    }
+
+    // Dock with Enter when near planet
+    if (input.wasPressed('Enter') || input.wasPressed('KeyF')) {
+      const result = planetSystem.getNearestPlanet(ship.x, ship.y, 100);
+      if (result.planet && result.distance <= 100) {
+        this.selectedPlanet = result.planet;
+        if (ship.tryDock(planetSystem)) {
+          this.addLog(`Docked with ${result.planet.name}. Refueling...`);
+        }
+      }
+    }
+
+    // Undock with same key
+    if (ship.docked && (input.wasPressed('Enter') || input.wasPressed('KeyF') || input.getThrust())) {
+      ship.undock();
+      this.addLog(`Undocked from ${ship.dockTarget?.name || 'station'}.`);
+    }
+  }
+
+  showScanResults(discovered, planet) {
+    this.scanResults = discovered.map(key => ({ key, planet: planet.name }));
+    this.scanResultTimer = 4;
+    for (const d of discovered) {
+      const res = CONFIG.RESOURCES[d];
+      this.addLog(`Scan complete: ${res.name} detected on ${planet.name} (Value: ${res.value})`);
+    }
+  }
+
+  setWinData(data) {
+    this.winData = data;
+  }
+
+  render(ctx, ship, planetSystem) {
     const w = this.canvas.width;
     const h = this.canvas.height;
 
-    ctx.save();
-
-    switch (gameState) {
-      case CONFIG.STATE.TITLE:
-        this.renderTitleScreen(ctx, w, h);
-        break;
-      case CONFIG.STATE.PLAYING:
-      case CONFIG.STATE.SCANNING:
-        this.renderHUD(ctx, w, h, ship, planets, mission);
-        this.renderMessages(ctx, w, h);
-        this.renderMiniMap(ctx, w, h, ship, planets);
-        this.renderLog(ctx, w, h);
-        this.renderTargetInfo(ctx, w, h, ship, planets);
-        break;
-      case CONFIG.STATE.DISCOVERY:
-        this.renderHUD(ctx, w, h, ship, planets, mission);
-        this.renderDiscoveryScreen(ctx, w, h, mission.lastScanReport);
-        break;
-      case CONFIG.STATE.VICTORY:
-        this.renderHUD(ctx, w, h, ship, planets, mission);
-        this.renderVictoryScreen(ctx, w, h, mission);
-        break;
-      case CONFIG.STATE.DEFEAT:
-        this.renderHUD(ctx, w, h, ship, planets, mission);
-        this.renderDefeatScreen(ctx, w, h, mission);
-        break;
-      case CONFIG.STATE.PAUSED:
-        this.renderHUD(ctx, w, h, ship, planets, mission);
-        this.renderPauseScreen(ctx, w, h);
-        break;
+    if (this.currentState === CONFIG.STATE.TITLE) {
+      this._renderTitleScreen(ctx, w, h);
+      return;
     }
 
-    ctx.restore();
+    if (this.currentState === CONFIG.STATE.PLAYING) {
+      this._renderHUD(ctx, ship, planetSystem, w, h);
+      this._renderLog(ctx, w, h);
+      this._renderMessages(ctx, w, h);
+      this._renderPlanetPanel(ctx, w, h);
+      this._renderScanResults(ctx, w, h);
+      this._renderControlsHelp(ctx, w, h);
+      return;
+    }
+
+    if (this.currentState === CONFIG.STATE.WON) {
+      this._renderHUD(ctx, ship, planetSystem, w, h);
+      this._renderWinScreen(ctx, w, h);
+      return;
+    }
+
+    if (this.currentState === CONFIG.STATE.LOST) {
+      this._renderHUD(ctx, ship, planetSystem, w, h);
+      this._renderLoseScreen(ctx, w, h);
+      return;
+    }
   }
 
-  renderTitleScreen(ctx, w, h) {
+  _renderTitleScreen(ctx, w, h) {
     // Background gradient
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#0a0a1a');
-    grad.addColorStop(0.5, '#050510');
-    grad.addColorStop(1, '#0a0a1a');
+    grad.addColorStop(0, '#050508');
+    grad.addColorStop(0.5, '#0a0e1a');
+    grad.addColorStop(1, '#050508');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
     // Title
-    ctx.fillStyle = '#e8e8f0';
-    ctx.font = 'bold 48px monospace';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('VOID RUNNER', w / 2, h / 2 - 120);
+    ctx.font = 'bold 48px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#e8eef4';
+    ctx.fillText('VOIDFARER', w / 2, h / 2 - 100);
 
-    ctx.font = '18px monospace';
-    ctx.fillStyle = '#60c8ff';
-    ctx.fillText('A Space Exploration Game', w / 2, h / 2 - 70);
+    ctx.font = '20px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#4a90d9';
+    ctx.fillText('Star System Survey', w / 2, h / 2 - 60);
 
-    // Decorative line
-    ctx.strokeStyle = '#3a3a5a';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(w / 2 - 150, h / 2 - 40);
-    ctx.lineTo(w / 2 + 150, h / 2 - 40);
-    ctx.stroke();
+    // Subtitle
+    ctx.font = '14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#6b7a94';
+    ctx.fillText('Navigate · Scan · Survive · Discover', w / 2, h / 2 - 30);
 
-    // Mission brief
-    ctx.font = '14px monospace';
-    ctx.fillStyle = '#b0b0c8';
-    ctx.textAlign = 'left';
-    const briefing = [
-      'MISSION: Survey the Prospera System',
-      '',
-      'Your ship, the RV-7 "Void Runner", has been',
-      'dispatched to catalog planetary bodies and',
-      'identify resources for colonial expansion.',
-      '',
-      'OBJECTIVES:',
-      '• Scan at least 85% of system planets',
-      '• Survive hazards: stellar corona, toxic atmospheres',
-      '• Manage fuel — return to base (center) to refuel',
-      '• Avoid hull breach — zero hull means mission failure',
-      '',
-      'CONTROLS:',
-      '  WASD / Arrows  — Thrust / Turn / Reverse',
-      '  SHIFT          — Boost (consumes extra fuel)',
-      '  SPACE          — Scan nearest planet in range',
-      '  P / ESC        — Pause',
-      '  ENTER / E      — Confirm / Continue',
-      '',
-      'Press ENTER to begin mission'
-    ];
+    // Menu
+    const items = ['Begin Survey', 'How to Play', 'Credits'];
+    const startY = h / 2 + 30;
+    for (let i = 0; i < items.length; i++) {
+      const selected = i === this.selectedMenuItem;
+      ctx.font = selected ? 'bold 20px "Segoe UI", system-ui, sans-serif' : '18px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = selected ? '#4ecdc4' : '#c8d0e0';
+      ctx.fillText(items[i], w / 2, startY + i * 40);
 
-    let y = h / 2 - 10;
-    for (const line of briefing) {
-      if (line.startsWith('MISSION:') || line.startsWith('OBJECTIVES:') || line.startsWith('CONTROLS:')) {
-        ctx.fillStyle = '#60c8ff';
-        ctx.font = 'bold 14px monospace';
-      } else if (line.startsWith('•') || line.startsWith('  ')) {
-        ctx.fillStyle = '#c8c8e0';
-        ctx.font = '13px monospace';
-      } else {
-        ctx.fillStyle = '#b0b0c8';
-        ctx.font = '13px monospace';
+      if (selected) {
+        // Selection indicator
+        ctx.fillStyle = '#4ecdc4';
+        ctx.beginPath();
+        ctx.arc(w / 2 - 120, startY + i * 40 - 8, 5, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.fillText(line, w / 2 - 300, y);
-      y += line.startsWith('  ') ? 18 : 20;
     }
 
-    // Pulsing prompt
-    const pulse = 0.7 + Math.sin(Date.now() * 0.003) * 0.3;
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = '#60c8ff';
-    ctx.font = 'bold 16px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('▶ PRESS ENTER TO LAUNCH ◀', w / 2, h - 60);
-    ctx.globalAlpha = 1;
+    // Controls hint
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#4a4a5a';
+    ctx.fillText('↑/↓ or W/S to navigate  •  Enter/Space to select', w / 2, h - 40);
 
     // Version
-    ctx.fillStyle = '#3a3a5a';
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText('Void Runner v1.0  |  make.fun bounty entry', w - 20, h - 20);
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#2a2a3a';
+    ctx.fillText('Voidfarer v1.0  •  make.fun Best Space Exploration Game 2026', w / 2, h - 15);
   }
 
-  renderHUD(ctx, w, h, ship, planets, mission) {
-    const fuelRatio = ship.getFuelRatio();
-    const hullRatio = ship.getHullRatio();
+  _renderHUD(ctx, ship, planetSystem, w, h) {
+    const padding = 16;
+    const barH = 18;
+    const barW = 220;
+    const gap = 10;
 
-    // Top bar background
+    // Panel background
+    const panelW = barW + padding * 2;
+    const panelH = 140;
     ctx.fillStyle = CONFIG.COLORS.UI_BG;
-    ctx.fillRect(0, 0, w, 80);
     ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, 80);
-    ctx.lineTo(w, 80);
+    this._roundRect(ctx, padding, padding, panelW, panelH, 8);
+    ctx.fill();
     ctx.stroke();
 
-    // Ship name / mission
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 16px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('RV-7 VOID RUNNER', 20, 28);
+    let y = padding + 24;
 
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '12px monospace';
-    ctx.fillText(`MISSION: Prospera System Survey`, 20, 48);
+    // Fuel bar
+    this._renderBar(ctx, padding + 16, y, barW, barH, ship.getFuelPercent(),
+      CONFIG.COLORS.UI_ACCENT, 'FUEL', `${Math.ceil(ship.fuel)}/${ship.maxFuel}`);
+    y += barH + gap;
 
-    // Time
-    const timeLeft = Math.max(0, mission.timeLimit - mission.elapsedTime);
-    const mins = Math.floor(timeLeft / 60);
-    const secs = Math.floor(timeLeft % 60);
-    ctx.fillStyle = timeLeft < 300 ? CONFIG.COLORS.UI_WARNING : CONFIG.COLORS.UI_TEXT;
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${mins}:${secs.toString().padStart(2, '0')}`, w / 2, 32);
-    ctx.font = '11px monospace';
-    ctx.fillText('MISSION TIME', w / 2, 50);
+    // Hull bar
+    this._renderBar(ctx, padding + 16, y, barW, barH, ship.getHullPercent(),
+      ship.getHullPercent() > 0.3 ? CONFIG.COLORS.UI_GOOD : CONFIG.COLORS.UI_DANGER,
+      'HULL', `${Math.ceil(ship.hull)}/${ship.maxHull}`);
+    y += barH + gap;
 
-    // Scanned count
-    const scanned = planets.filter(p => p.scanned).length;
-    const total = planets.length;
-    const pct = Math.floor((scanned / total) * 100);
-    ctx.fillStyle = pct >= 85 ? CONFIG.COLORS.UI_SUCCESS : CONFIG.COLORS.UI_TEXT;
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(`${scanned}/${total} (${pct}%)`, w - 20, 32);
-    ctx.font = '11px monospace';
-    ctx.fillText('PLANETS SURVEYED', w - 20, 50);
+    // Scan status
+    const scanReady = ship.canScan() && !ship.scanning;
+    this._renderBar(ctx, padding + 16, y, barW, barH,
+      ship.scanning ? ship.scanProgress : (scanReady ? 1 : 0),
+      ship.scanning ? '#f39c12' : (scanReady ? CONFIG.COLORS.UI_GOOD : '#4a4a5a'),
+      'SCANNER', ship.scanning ? `SCANNING ${Math.floor(ship.scanProgress * 100)}%` : (scanReady ? 'READY' : `COOLDOWN ${Math.ceil(ship.scanCooldown)}s`));
 
-    // Fuel bar (left)
-    this.renderResourceBar(ctx, 20, 62, 200, 14, fuelRatio,
-      fuelRatio > 0.5 ? CONFIG.COLORS.FUEL_HIGH :
-      fuelRatio > 0.25 ? CONFIG.COLORS.FUEL_MID :
-      fuelRatio > 0.1 ? CONFIG.COLORS.FUEL_LOW : CONFIG.COLORS.FUEL_CRITICAL,
-      `FUEL: ${Math.floor(ship.fuel)}/${ship.maxFuel}`);
+    // Mission stats - top right
+    this._renderMissionStats(ctx, planetSystem, w, h);
 
-    // Hull bar (right)
-    this.renderResourceBar(ctx, w - 220, 62, 200, 14, hullRatio,
-      hullRatio > 0.5 ? CONFIG.COLORS.HULL_HIGH :
-      hullRatio > 0.25 ? CONFIG.COLORS.HULL_MID :
-      hullRatio > 0.1 ? CONFIG.COLORS.HULL_LOW : CONFIG.COLORS.HULL_CRITICAL,
-      `HULL: ${Math.floor(ship.hull)}/${ship.maxHull}`);
-
-    // Speed indicator
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`SPD: ${Math.floor(ship.speed)}`, 20, h - 20);
-    ctx.textAlign = 'right';
-    ctx.fillText(`POS: ${Math.floor(ship.x)}, ${Math.floor(ship.y)}`, w - 20, h - 20);
-
-    // Scan range indicator
-    if (ship.scanning || this.findScannablePlanet(ship, planets)) {
-      this.renderScanHint(ctx, w, h, ship, planets);
-    }
-
-    // Base indicator
-    this.renderBaseIndicator(ctx, w, h, ship, cameraX, cameraY);
+    // Scan range indicator on minimap area (bottom right)
+    this._renderMinimap(ctx, ship, planetSystem, w, h);
   }
 
-  renderResourceBar(ctx, x, y, width, height, ratio, color, label) {
+  _renderBar(ctx, x, y, w, h, progress, color, label, value) {
     // Background
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.fillRect(x, y, width, height);
-    ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, width, height);
-
-    // Fill
-    const fillWidth = Math.max(0, width * ratio);
-    const grad = ctx.createLinearGradient(x, y, x + width, y);
-    grad.addColorStop(0, color);
-    grad.addColorStop(1, this.darkenColor(color, 0.3));
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, y, fillWidth, height);
-
-    // Label
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, x + width / 2, y + height / 2);
-    ctx.textBaseline = 'alphabetic';
-  }
-
-  darkenColor(color, factor) {
-    // Simple darken for hex colors
-    if (color.startsWith('#')) {
-      const r = parseInt(color.slice(1, 3), 16);
-      const g = parseInt(color.slice(3, 5), 16);
-      const b = parseInt(color.slice(5, 7), 16);
-      return `rgb(${Math.floor(r * (1 - factor))}, ${Math.floor(g * (1 - factor))}, ${Math.floor(b * (1 - factor))})`;
-    }
-    return color;
-  }
-
-  findScannablePlanet(ship, planets) {
-    for (const planet of planets) {
-      if (!planet.scanned && planet.isInScanRange(ship.x, ship.y, CONFIG.SHIP.SCAN_RANGE)) {
-        return planet;
-      }
-    }
-    return null;
-  }
-
-  renderScanHint(ctx, w, h, ship, planets) {
-    const target = this.findScannablePlanet(ship, planets);
-    if (!target) return;
-
-    ctx.fillStyle = 'rgba(96, 200, 255, 0.15)';
-    ctx.fillRect(w / 2 - 150, h - 100, 300, 40);
-    ctx.strokeStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(w / 2 - 150, h - 100, 300, 40);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 13px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`[SPACE] Scan ${target.name} (${target.getTypeInfo().name})`, w / 2, h - 75);
-
-    if (ship.fuel < CONFIG.SHIP.SCAN_FUEL_COST) {
-      ctx.fillStyle = CONFIG.COLORS.UI_DANGER;
-      ctx.font = '11px monospace';
-      ctx.fillText('INSUFFICIENT FUEL FOR SCAN', w / 2, h - 60);
-    }
-  }
-
-  renderBaseIndicator(ctx, w, h, ship) {
-    // Base is at center (0,0)
-    const dx = -ship.x;
-    const dy = -ship.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
-    if (dist < 5000) { // Only show when reasonably close
-      const angle = Math.atan2(dy, dx);
-      const indicatorR = 60;
-      const ix = w / 2 + Math.cos(angle) * indicatorR;
-      const iy = h / 2 + Math.sin(angle) * indicatorR;
-
-      // Base marker
-      ctx.fillStyle = 'rgba(64, 255, 128, 0.8)';
-      ctx.beginPath();
-      ctx.moveTo(ix, iy - 12);
-      ctx.lineTo(ix + 10, iy + 6);
-      ctx.lineTo(ix - 10, iy + 6);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#40ff80';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Distance
-      ctx.fillStyle = '#40ff80';
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${Math.floor(dist)}m`, ix, iy + 22);
-
-      // Refuel prompt if close
-      if (dist < 100 && ship.fuel < ship.maxFuel * 0.9) {
-        ctx.fillStyle = 'rgba(64, 255, 128, 0.9)';
-        ctx.font = 'bold 12px monospace';
-        ctx.fillText('BASE IN RANGE — DOCK TO REFUEL', w / 2, h / 2 + 100);
-      }
-    }
-  }
-
-  renderMiniMap(ctx, w, h, ship, planets) {
-    const mapSize = 160;
-    const margin = 10;
-    const x = w - mapSize - margin;
-    const y = 90;
-    const scale = 0.25; // System units to map pixels
-
-    // Background
-    ctx.fillStyle = 'rgba(5, 5, 15, 0.9)';
-    ctx.fillRect(x, y, mapSize, mapSize);
-    ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, mapSize, mapSize);
-
-    // Center (star/base)
-    const cx = x + mapSize / 2;
-    const cy = y + mapSize / 2;
-
-    // Star
-    ctx.fillStyle = CONFIG.VISUAL.STAR_GLOW;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    this._roundRect(ctx, x, y, w, h, 4);
     ctx.fill();
 
-    // Planet orbits (faint)
-    ctx.strokeStyle = 'rgba(80, 80, 120, 0.2)';
-    ctx.lineWidth = 0.5;
-    for (const planet of planets) {
-      const r = planet.orbitRadius * scale;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
+    // Fill
+    const fillW = Math.max(0, w * progress);
+    if (fillW > 0) {
+      const grad = ctx.createLinearGradient(x, y, x + w, y);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, this._lightenColor(color, 0.3));
+      ctx.fillStyle = grad;
+      this._roundRect(ctx, x, y, fillW, h, 4);
+      ctx.fill();
     }
 
-    // Planets
-    for (const planet of planets) {
-      const pos = planet.getPosition();
-      const px = cx + pos.x * scale;
-      const py = cy + pos.y * scale;
-      const pr = Math.max(2, planet.radius * scale * 0.5);
+    // Border
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    this._roundRect(ctx, x, y, w, h, 4);
+    ctx.stroke();
 
-      if (planet.scanned) {
-        ctx.fillStyle = '#40ff80';
+    // Label
+    ctx.font = '11px monospace';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x, y - 4);
+
+    // Value
+    ctx.font = 'bold 12px monospace';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
+    ctx.textAlign = 'right';
+    ctx.fillText(value, x + w, y + h - 4);
+  }
+
+  _renderMissionStats(ctx, planetSystem, w, h) {
+    const stats = [
+      { label: 'SURVEYED', value: `${planetSystem.getSurveyedCount()}/${planetSystem.planets.length}`, color: CONFIG.COLORS.UI_GOOD },
+      { label: 'SCANNED', value: `${planetSystem.getScannedCount()}/${planetSystem.planets.length}`, color: CONFIG.COLORS.UI_ACCENT },
+      { label: 'VALUE', value: planetSystem.getTotalResourceValue().toLocaleString(), color: CONFIG.COLORS.UI_WARN },
+    ];
+
+    const boxW = 160;
+    const boxH = 80;
+    const x = w - boxW - 16;
+    const y = 16;
+
+    ctx.fillStyle = CONFIG.COLORS.UI_BG;
+    ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
+    ctx.lineWidth = 1;
+    this._roundRect(ctx, x, y, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
+    ctx.fillText('MISSION STATUS', x + boxW / 2, y + 20);
+
+    for (let i = 0; i < stats.length; i++) {
+      const s = stats[i];
+      const sy = y + 38 + i * 16;
+      ctx.font = '10px monospace';
+      ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
+      ctx.fillText(s.label, x + 40, sy);
+      ctx.font = 'bold 13px monospace';
+      ctx.fillStyle = s.color;
+      ctx.fillText(s.value, x + boxW - 20, sy);
+    }
+  }
+
+  _renderMinimap(ctx, ship, planetSystem, w, h) {
+    const mapSize = 180;
+    const x = w - mapSize - 16;
+    const y = h - mapSize - 16;
+    const scale = mapSize / 4000; // 4000 unit world radius
+
+    // Background
+    ctx.fillStyle = 'rgba(5, 5, 8, 0.9)';
+    ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
+    ctx.lineWidth = 1;
+    this._roundRect(ctx, x, y, mapSize, mapSize, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sun
+    const cx = x + mapSize / 2;
+    const cy = y + mapSize / 2;
+    ctx.fillStyle = '#f1c40f';
+    ctx.globalAlpha = 0.3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Planets
+    for (const planet of planetSystem.planets) {
+      const px = cx + planet.x * scale;
+      const py = cy + planet.y * scale;
+      const pr = Math.max(2, planet.radius * scale);
+
+      if (planet.surveyComplete) {
+        ctx.fillStyle = CONFIG.COLORS.UI_GOOD;
+      } else if (planet.scanned) {
+        ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
       } else {
-        ctx.fillStyle = planet.color;
+        ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
       }
+      ctx.globalAlpha = planet.scanned ? 1 : 0.4;
       ctx.beginPath();
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
-
-      // Scanned marker
-      if (planet.scanned) {
-        ctx.fillStyle = '#05050a';
-        ctx.font = 'bold 6px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('✓', px, py);
-        ctx.textBaseline = 'alphabetic';
-      }
+      ctx.globalAlpha = 1;
     }
 
     // Ship
     const sx = cx + ship.x * scale;
     const sy = cy + ship.y * scale;
-    ctx.fillStyle = '#60c8ff';
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.rotate(ship.angle);
+    ctx.fillStyle = '#4ecdc4';
     ctx.beginPath();
-    ctx.moveTo(0, -5);
-    ctx.lineTo(3, 3);
-    ctx.lineTo(-3, 3);
-    ctx.closePath();
+    ctx.arc(sx, sy, 4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
+
+    // Scan range circle
+    ctx.strokeStyle = 'rgba(74, 144, 217, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(sx, sy, CONFIG.SHIP.SCAN_RANGE * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
 
     // Label
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '10px monospace';
+    ctx.font = '9px monospace';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
     ctx.textAlign = 'center';
-    ctx.fillText('SYSTEM MAP', x + mapSize / 2, y - 4);
+    ctx.fillText('MINIMAP', cx, y - 4);
   }
 
-  renderLog(ctx, w, h) {
-    const logW = 320;
-    const logH = 200;
-    const x = 10;
-    const y = h - logH - 10;
+  _renderLog(ctx, w, h) {
+    const x = 16;
+    const y = h - 200;
+    const width = 380;
+    const lineH = 18;
 
     // Background
-    ctx.fillStyle = 'rgba(5, 5, 15, 0.85)';
-    ctx.fillRect(x, y, logW, logH);
+    ctx.fillStyle = CONFIG.COLORS.UI_BG;
     ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
     ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, logW, logH);
+    this._roundRect(ctx, x, y, width, this.maxLogLines * lineH + 16, 8);
+    ctx.fill();
+    ctx.stroke();
 
-    // Header
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
+    // Title
     ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
     ctx.textAlign = 'left';
-    ctx.fillText('MISSION LOG', x + 8, y + 18);
+    ctx.fillText('SHIP LOG', x + 12, y + 18);
 
     // Entries
-    ctx.font = '10px monospace';
-    ctx.textAlign = 'left';
-    let lineY = y + 32;
-    for (const entry of this.logEntries.slice(0, 8)) {
-      if (lineY > y + logH - 12) break;
-
-      switch (entry.type) {
-        case 'discovery':
-          ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-          break;
-        case 'warning':
-          ctx.fillStyle = CONFIG.COLORS.UI_WARNING;
-          break;
-        case 'danger':
-          ctx.fillStyle = CONFIG.COLORS.UI_DANGER;
-          break;
-        default:
-          ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-      }
-      ctx.fillText(`[${entry.timestamp}] ${entry.text}`, x + 8, lineY);
-      lineY += 14;
-    }
-  }
-
-  renderTargetInfo(ctx, w, h, ship, planets) {
-    if (!ship.scanning || !ship.scanTarget) return;
-
-    const target = ship.scanTarget;
-    const typeInfo = target.getTypeInfo();
-    const dist = Math.floor(target.getDistance(ship.x, ship.y));
-
-    const boxW = 280;
-    const boxH = 140;
-    const x = w / 2 - boxW / 2;
-    const y = h / 2 - boxH / 2 - 60;
-
-    ctx.fillStyle = 'rgba(5, 5, 15, 0.95)';
-    ctx.fillRect(x, y, boxW, boxH);
-    ctx.strokeStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, boxW, boxH);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('SCAN IN PROGRESS', w / 2, y + 24);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '12px monospace';
-    ctx.fillText(target.name, w / 2, y + 48);
-    ctx.fillText(`${typeInfo.name} Class • ${dist}m away`, w / 2, y + 66);
-
     ctx.font = '11px monospace';
-    ctx.fillText(`Resources: ${target.resources}  •  Hazard: ${Math.floor(target.hazard * 100)}%`, w / 2, y + 86);
-
-    // Progress bar
-    const barW = 200;
-    const barH = 8;
-    const bx = w / 2 - barW / 2;
-    const by = y + 100;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.fillRect(bx, by, barW, barH);
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.fillRect(bx, by, barW * ship.scanProgress, barH);
-
-    ctx.font = '10px monospace';
-    ctx.fillText(`${Math.floor(ship.scanProgress * 100)}%`, w / 2, by + 24);
-  }
-
-  renderMessages(ctx, w, h) {
-    let y = 90;
-    for (const msg of this.messages) {
-      ctx.globalAlpha = msg.alpha;
-      ctx.fillStyle = 'rgba(5, 5, 15, 0.9)';
-      const padding = 12;
-      const textW = ctx.measureText(msg.text).width;
-      ctx.fillRect(w / 2 - textW / 2 - padding, y - 16, textW + padding * 2, 28);
-
-      ctx.strokeStyle = msg.type === 'warning' ? CONFIG.COLORS.UI_WARNING :
-                        msg.type === 'danger' ? CONFIG.COLORS.UI_DANGER :
-                        msg.type === 'success' ? CONFIG.COLORS.UI_SUCCESS : CONFIG.COLORS.UI_ACCENT;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(w / 2 - textW / 2 - padding, y - 16, textW + padding * 2, 28);
-
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.font = 'bold 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(msg.text, w / 2, y);
-      y += 35;
+    for (let i = 0; i < this.log.length; i++) {
+      const entry = this.log[i];
+      const ey = y + 36 + i * lineH;
+      const alpha = Math.max(0.3, 1 - entry.age / 60);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
+      ctx.fillText(`[${entry.time}] ${entry.text}`, x + 12, ey);
     }
     ctx.globalAlpha = 1;
   }
 
-  renderDiscoveryScreen(ctx, w, h, report) {
-    if (!report) return;
+  _renderMessages(ctx, w, h) {
+    for (let i = 0; i < this.messages.length; i++) {
+      const m = this.messages[i];
+      const x = w / 2;
+      const y = 120 + i * 36;
 
-    // Overlay
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = m.alpha;
+      ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
 
-    // Panel
-    const panelW = 600;
-    const panelH = 480;
-    const x = (w - panelW) / 2;
-    const y = (h - panelH) / 2;
+      let color = CONFIG.COLORS.UI_TEXT;
+      if (m.type === 'warning') color = CONFIG.COLORS.UI_WARN;
+      if (m.type === 'danger') color = CONFIG.COLORS.UI_DANGER;
+      if (m.type === 'success') color = CONFIG.COLORS.UI_GOOD;
+      if (m.type === 'discovery') color = '#9b59b6';
 
-    ctx.fillStyle = 'rgba(10, 10, 25, 0.95)';
-    ctx.fillRect(x, y, panelW, panelH);
-    ctx.strokeStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, panelW, panelH);
+      // Background pill
+      const textW = ctx.measureText(m.text).width;
+      const padX = 24, padY = 10;
+      ctx.fillStyle = `rgba(10, 14, 26, ${0.95 * m.alpha})`;
+      ctx.strokeStyle = `${color}${Math.floor(m.alpha * 255).toString(16).padStart(2, '0')}`;
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, x - textW / 2 - padX, y - padY, textW + padX * 2, padY * 2, 20);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      ctx.fillText(m.text, x, y + 5);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  _renderPlanetPanel(ctx, w, h) {
+    if (this.panelAlpha < 0.05) return;
+    const planet = this.selectedPlanet || this.hoveredPlanet;
+    if (!planet) return;
+
+    const panelW = 280;
+    const x = w - panelW - 16;
+    const y = 110;
+    const lineH = 20;
+
+    const resources = planet.discoveredResources.length > 0
+      ? planet.discoveredResources.map(k => CONFIG.RESOURCES[k].name).join(', ')
+      : 'Unknown';
+
+    const lines = [
+      { label: 'DESIGNATION', value: planet.name },
+      { label: 'CLASS', value: planet.getTypeDisplay() },
+      { label: 'DISTANCE', value: `${Math.round(planet.distance)} km` },
+      { label: 'RADIUS', value: `${Math.round(planet.radius)} km` },
+      { label: 'SCAN', value: planet.surveyComplete ? 'COMPLETE' : (planet.scanned ? `${Math.round(planet.scanProgress * 100)}%` : 'PENDING') },
+      { label: 'RESOURCES', value: resources },
+    ];
+
+    const panelH = 60 + lines.length * lineH;
+
+    ctx.globalAlpha = this.panelAlpha * 0.95;
+    ctx.fillStyle = CONFIG.COLORS.UI_BG;
+    ctx.strokeStyle = planet === this.selectedPlanet ? CONFIG.COLORS.UI_ACCENT : CONFIG.COLORS.UI_BORDER;
+    ctx.lineWidth = planet === this.selectedPlanet ? 2 : 1;
+    this._roundRect(ctx, x, y, panelW, panelH, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.globalAlpha = this.panelAlpha;
 
     // Header
-    ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-    ctx.font = 'bold 24px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('SCAN COMPLETE', w / 2, y + 40);
-
+    ctx.font = 'bold 12px monospace';
     ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '16px monospace';
-    ctx.fillText(report.planetName, w / 2, y + 70);
-    ctx.font = '13px monospace';
-    ctx.fillText(`${report.type} Class  |  Resources: ${report.resources}  |  Hazard: ${Math.floor(report.hazard * 100)}%`, w / 2, y + 95);
+    ctx.textAlign = 'left';
+    ctx.fillText('PLANETARY SURVEY', x + 16, y + 24);
 
     // Divider
     ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(x + 40, y + 110);
-    ctx.lineTo(x + panelW - 40, y + 110);
+    ctx.moveTo(x + 12, y + 30);
+    ctx.lineTo(x + panelW - 12, y + 30);
     ctx.stroke();
 
-    // Discoveries
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('DISCOVERIES:', x + 40, y + 135);
-
-    let dy = y + 160;
-    if (report.discoveries.length === 0) {
+    // Lines
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const ly = y + 50 + i * lineH;
+      ctx.font = '10px monospace';
+      ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
+      ctx.fillText(line.label, x + 16, ly);
+      ctx.font = 'bold 11px monospace';
       ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-      ctx.font = '12px monospace';
-      ctx.fillText('No significant findings.', x + 40, dy);
-    } else {
-      for (const d of report.discoveries) {
-        ctx.fillStyle = d.type === 'artifact' ? '#e0a0ff' :
-                        d.type === 'energy' ? '#ffd040' :
-                        d.type === 'science' ? '#40ffe0' :
-                        d.type === 'resource' ? '#80ff80' :
-                        d.type === 'salvage' ? '#ffa060' :
-                        d.type === 'hazard' ? '#ff6060' : CONFIG.COLORS.UI_TEXT;
-        ctx.font = 'bold 12px monospace';
-        ctx.fillText(`► ${d.name}  (${d.type.toUpperCase()})`, x + 50, dy);
-        dy += 20;
-        ctx.fillStyle = '#b0b0c8';
-        ctx.font = '11px monospace';
-        ctx.fillText(d.desc, x + 70, dy);
-        dy += 18;
-        ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-        ctx.font = 'bold 11px monospace';
-        ctx.fillText(`SCIENCE VALUE: +${d.value}`, x + 70, dy);
-        dy += 24;
-      }
+      ctx.textAlign = 'right';
+      ctx.fillText(line.value, x + panelW - 16, ly);
     }
+    ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
+  }
 
-    // Total value
-    const totalValue = report.discoveries.reduce((sum, d) => sum + d.value, 0);
-    dy += 10;
-    ctx.strokeStyle = CONFIG.COLORS.UI_BORDER;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + 40, dy);
-    ctx.lineTo(x + panelW - 40, dy);
+  _renderScanResults(ctx, w, h) {
+    if (this.scanResultTimer <= 0 || this.scanResults.length === 0) return;
+
+    const x = w / 2 - 200;
+    const y = h / 2 - 80;
+    const width = 400;
+    const height = 40 + this.scanResults.length * 30;
+
+    ctx.globalAlpha = Math.min(1, this.scanResultTimer);
+    ctx.fillStyle = CONFIG.COLORS.UI_BG;
+    ctx.strokeStyle = '#9b59b6';
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, x, y, width, height, 12);
+    ctx.fill();
     ctx.stroke();
-    dy += 20;
-    ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-    ctx.font = 'bold 16px monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(`TOTAL SCIENCE VALUE: ${totalValue}`, x + panelW - 40, dy);
 
-    // Continue prompt
-    const pulse = 0.7 + Math.sin(Date.now() * 0.003) * 0.3;
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 13px monospace';
+    ctx.font = 'bold 16px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#9b59b6';
     ctx.textAlign = 'center';
-    ctx.fillText('PRESS ENTER TO CONTINUE', w / 2, y + panelH - 30);
+    ctx.fillText('SCAN RESULTS', w / 2, y + 30);
+
+    for (let i = 0; i < this.scanResults.length; i++) {
+      const r = this.scanResults[i];
+      const res = CONFIG.RESOURCES[r.key];
+      const ry = y + 60 + i * 30;
+
+      // Icon/color dot
+      ctx.fillStyle = res.color;
+      ctx.beginPath();
+      ctx.arc(w / 2 - 120, ry - 6, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = 'bold 13px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = res.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(res.name, w / 2 - 100, ry);
+
+      ctx.font = '12px monospace';
+      ctx.fillStyle = CONFIG.COLORS.UI_WARN;
+      ctx.textAlign = 'right';
+      ctx.fillText(`+${res.value} VALUE`, w / 2 + 100, ry);
+    }
+    ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
   }
 
-  renderVictoryScreen(ctx, w, h, mission) {
-    // Overlay
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
-    ctx.fillRect(0, 0, w, h);
+  _renderControlsHelp(ctx, w, h) {
+    const help = [
+      '↑/W Thrust  ↓/S Reverse  ←/A Turn Left  →/D Turn Right',
+      'SPACE/E Scan  F/Enter Dock  ESC/P Pause',
+    ];
 
-    ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-    ctx.font = 'bold 48px monospace';
+    ctx.font = '10px monospace';
+    ctx.fillStyle = CONFIG.COLORS.UI_TEXT_DIM;
     ctx.textAlign = 'center';
-    ctx.fillText('MISSION COMPLETE', w / 2, h / 2 - 60);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '16px monospace';
-    ctx.fillText('Prospera System Survey Successful', w / 2, h / 2 - 10);
-
-    const scanned = mission.planetsScanned;
-    const total = mission.totalPlanets;
-    const science = mission.totalScienceValue;
-
-    ctx.font = '14px monospace';
-    ctx.fillStyle = '#b0b0c8';
-    ctx.fillText(`Planets Surveyed: ${scanned}/${total}`, w / 2, h / 2 + 30);
-    ctx.fillText(`Total Science Value: ${science}`, w / 2, h / 2 + 55);
-    ctx.fillText(`Fuel Remaining: ${Math.floor(mission.fuelRemaining)}`, w / 2, h / 2 + 80);
-    ctx.fillText(`Hull Integrity: ${Math.floor(mission.hullRemaining)}%`, w / 2, h / 2 + 105);
-
-    const pulse = 0.7 + Math.sin(Date.now() * 0.003) * 0.3;
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = CONFIG.COLORS.UI_SUCCESS;
-    ctx.font = 'bold 14px monospace';
-    ctx.fillText('PRESS ENTER TO VIEW FINAL REPORT', w / 2, h / 2 + 160);
-    ctx.globalAlpha = 1;
+    for (let i = 0; i < help.length; i++) {
+      ctx.fillText(help[i], w / 2, h - 30 + i * 16);
+    }
+    ctx.textAlign = 'left';
   }
 
-  renderDefeatScreen(ctx, w, h, mission) {
-    // Overlay
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_DANGER;
-    ctx.font = 'bold 48px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('MISSION FAILED', w / 2, h / 2 - 60);
-
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '16px monospace';
-    let reason = 'Unknown';
-    if (mission.defeatReason === 'hull') reason = 'Hull Breach — Ship Destroyed';
-    else if (mission.defeatReason === 'fuel') reason = 'Fuel Exhausted — Stranded in Void';
-    else if (mission.defeatReason === 'time') reason = 'Time Expired — Mission Timeout';
-    ctx.fillText(reason, w / 2, h / 2 - 10);
-
-    const scanned = mission.planetsScanned;
-    const total = mission.totalPlanets;
-    const science = mission.totalScienceValue;
-
-    ctx.font = '14px monospace';
-    ctx.fillStyle = '#b0b0c8';
-    ctx.fillText(`Planets Surveyed: ${scanned}/${total}`, w / 2, h / 2 + 30);
-    ctx.fillText(`Science Value Collected: ${science}`, w / 2, h / 2 + 55);
-
-    const pulse = 0.7 + Math.sin(Date.now() * 0.003) * 0.3;
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = CONFIG.COLORS.UI_DANGER;
-    ctx.font = 'bold 14px monospace';
-    ctx.fillText('PRESS ENTER TO RETRY', w / 2, h / 2 + 160);
-    ctx.globalAlpha = 1;
+  _renderWinScreen(ctx, w, h) {
+    this._renderOverlay(ctx, w, h, '#2ecc71', 'SURVEY COMPLETE', [
+      `Planets Surveyed: ${this.winData.surveyed}`,
+      `Total Value: ${this.winData.value}`,
+      `Discoveries: ${this.winData.hasLife ? 'Life Signs ✓' : 'Life Signs ✗'}  ${this.winData.hasArtifacts ? 'Artifacts ✓' : 'Artifacts ✗'}`,
+      '',
+      'Press Enter/Space to fly again',
+    ]);
   }
 
-  renderPauseScreen(ctx, w, h) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+  _renderLoseScreen(ctx, w, h) {
+    this._renderOverlay(ctx, w, h, '#e74c3c', 'MISSION FAILED', [
+      this.winData?.reason || 'Ship lost in the void',
+      '',
+      `Planets Surveyed: ${this.winData?.surveyed || 0}`,
+      `Total Value: ${this.winData?.value || 0}`,
+      '',
+      'Press Enter/Space to restart',
+    ]);
+  }
+
+  _renderOverlay(ctx, w, h, color, title, lines) {
+    // Darken background
+    ctx.fillStyle = 'rgba(5, 5, 8, 0.9)';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = CONFIG.COLORS.UI_ACCENT;
-    ctx.font = 'bold 32px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('PAUSED', w / 2, h / 2 - 20);
+    // Panel
+    const panelW = 400;
+    const lineH = 30;
+    const panelH = 120 + lines.length * lineH;
+    const x = (w - panelW) / 2;
+    const y = (h - panelH) / 2;
 
-    ctx.fillStyle = CONFIG.COLORS.UI_TEXT;
-    ctx.font = '14px monospace';
-    ctx.fillText('Press P or ESC to resume', w / 2, h / 2 + 30);
+    ctx.fillStyle = CONFIG.COLORS.UI_BG;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    this._roundRect(ctx, x, y, panelW, panelH, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Title
+    ctx.font = 'bold 32px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.fillText(title, w / 2, y + 60);
+
+    // Lines
+    ctx.font = '16px "Segoe UI", system-ui, sans-serif';
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      let lineColor = CONFIG.COLORS.UI_TEXT;
+      if (line.includes('✓')) lineColor = CONFIG.COLORS.UI_GOOD;
+      if (line.includes('✗')) lineColor = CONFIG.COLORS.UI_DANGER;
+      ctx.fillStyle = lineColor;
+      ctx.fillText(line, w / 2, y + 100 + i * lineH);
+    }
+    ctx.textAlign = 'left';
+  }
+
+  // Helpers
+  _roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  _lightenColor(hex, amount) {
+    const r = Math.min(255, parseInt(hex.slice(1, 3), 16) + 255 * amount);
+    const g = Math.min(255, parseInt(hex.slice(3, 5), 16) + 255 * amount);
+    const b = Math.min(255, parseInt(hex.slice(5, 7), 16) + 255 * amount);
+    return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
   }
 }
